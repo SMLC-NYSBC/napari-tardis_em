@@ -31,6 +31,7 @@ from napari import Viewer
 from napari.utils.notifications import show_info
 from qtpy.QtWidgets import QWidget
 from scipy.spatial.distance import cdist
+from scipy.stats import gaussian_kde
 from sklearn.cluster import KMeans
 from sklearn.neighbors import KDTree
 from superqt import QRangeSlider
@@ -1553,6 +1554,160 @@ class TardisWidget(QWidget):
         self._save_csv(x, header)
 
 
+def bw_nrd0(x: np.ndarray) -> float:
+    """
+    Silverman's rule-of-thumb bandwidth, as implemented by R's ``stats::bw.nrd0``.
+
+        h = 0.9 * min(sd, IQR / 1.34) * n ** (-1 / 5)
+
+    ``IQR / 1.34`` is a robust estimate of the standard deviation (1.34 being
+    roughly the inter-quartile range of a standard normal), so taking the
+    minimum of the two keeps the kernel narrow when the distribution has heavy
+    tails or outliers that would otherwise inflate ``sd``. The ``n ** (-1/5)``
+    term is the optimal rate for minimising the mean integrated squared error of
+    a Gaussian kernel density estimate.
+
+    This is the default bandwidth behind ``geom_density()`` in ggplot2, which is
+    what ASGA feeds into its FWHM routine
+    (``R/bin/Tools/Analysis/Stat/FWHM.R``). Reproducing it here keeps the width
+    reported by this plugin directly comparable to the published ASGA numbers.
+    """
+    x = np.asarray(x, dtype=np.float64)
+
+    sd = float(np.std(x, ddof=1))
+    # np.percentile uses linear interpolation, i.e. R's default type-7 quantiles
+    iqr = float(np.subtract(*np.percentile(x, [75, 25])))
+
+    lo = min(sd, iqr / 1.34)
+    if lo == 0:  # e.g. more than half of the samples share one value
+        lo = sd or abs(float(x[0])) or 1.0
+
+    return 0.9 * lo * x.size ** (-0.2)
+
+
+def kde_curve(values, n=512, cut=3):
+    """
+    Gaussian kernel density estimate sampled on a regular grid.
+
+        f(t) = 1 / (N * h) * sum_i K((t - x_i) / h)
+
+    for ``N`` samples ``x_i``, bandwidth ``h`` and ``K`` the standard normal pdf.
+
+    The defaults mirror R's ``stats::density``: ``n = 512`` grid points spanning
+    ``[min(x) - cut * h, max(x) + cut * h]``, a Gaussian kernel and the
+    ``bw.nrd0`` bandwidth. The padding by ``cut * h`` leaves room for the tails
+    of the kernels placed on the extreme samples.
+
+    Returns ``(grid, density, bandwidth)``, or ``(None, None, None)`` when the
+    sample is too small or degenerate to estimate a density from.
+    """
+    x = np.asarray(values, dtype=np.float64)
+    x = x[np.isfinite(x)]
+
+    # a KDE needs at least two distinct values to have a finite bandwidth
+    if x.size < 2 or np.ptp(x) == 0:
+        return None, None, None
+
+    h = bw_nrd0(x)
+    if not np.isfinite(h) or h <= 0:
+        return None, None, None
+
+    lo, hi = x.min() - cut * h, x.max() + cut * h
+
+    # R evaluates on a fixed 512-point grid, which is ample for well behaved
+    # data. A single distant outlier, however, stretches the grid until its
+    # spacing can no longer resolve a kernel of width `h`, and the measured
+    # width would then be dominated by the grid step. Refine the grid to at
+    # least 4 points per bandwidth in that case; for ordinary data the bound is
+    # never reached and the grid stays at `n` points, identical to R.
+    n_grid = int(min(max(n, np.ceil(4 * (hi - lo) / h) + 1), 4096))
+    grid = np.linspace(lo, hi, n_grid)
+
+    # gaussian_kde expresses the bandwidth as a multiple of the sample standard
+    # deviation, so divide by sd to hand it the absolute bandwidth `h`
+    kde = gaussian_kde(x, bw_method=h / float(np.std(x, ddof=1)))
+
+    return grid, kde(grid), h
+
+
+def _half_max_crossing(grid, density, peak_idx, step, half_max):
+    """
+    Position at which the density falls to ``half_max``, walking away from the
+    peak in direction ``step`` (-1 = left, +1 = right).
+
+    The first grid point at or below ``half_max`` and its predecessor bracket
+    the crossing; the exact position is recovered by linear interpolation
+    between them, which makes the result independent of the grid spacing:
+
+        x = x_in + (y_in - half_max) / (y_in - y_out) * (x_out - x_in)
+
+    If the density never drops to half maximum on that side - a truncated or
+    strongly skewed distribution - the edge of the grid is returned, so the
+    reported width is a lower bound rather than an error.
+    """
+    i, n = peak_idx, len(grid)
+
+    while 0 <= i + step < n and density[i + step] > half_max:
+        i += step
+
+    j = i + step
+    if not 0 <= j < n:
+        return float(grid[0] if step < 0 else grid[-1])
+
+    y_in, y_out = float(density[i]), float(density[j])
+    if y_in == y_out:  # flat top exactly at half maximum
+        return float(grid[j])
+
+    t = (y_in - half_max) / (y_in - y_out)
+
+    return float(grid[i] + t * (grid[j] - grid[i]))
+
+
+def measure_fwhm(values, n=512, cut=3):
+    """
+    Full width at half maximum of a distribution of scalar measurements.
+
+    The width is measured on a kernel density estimate rather than on the
+    histogram itself, so it does not change when the user picks a different bin
+    count. In order:
+
+    1. estimate the density ``f`` on a 512-point grid (see :func:`kde_curve`);
+    2. take the mode, ``peak_y = max f`` at ``peak_x``;
+    3. set the half maximum, ``half = peak_y / 2``;
+    4. find the two points either side of ``peak_x`` where ``f`` crosses
+       ``half`` (see :func:`_half_max_crossing`);
+    5. the width is the distance between them, ``FWHM = right - left``.
+
+    Only the peak nearest each side is used, so on a multimodal distribution
+    this measures the width of the dominant mode, not the whole envelope.
+
+    Returns a dict with the curve and every quantity needed to draw it, or
+    ``None`` when the density could not be estimated.
+    """
+    grid, density, h = kde_curve(values, n=n, cut=cut)
+    if grid is None:
+        return None
+
+    peak_idx = int(np.argmax(density))
+    peak_y = float(density[peak_idx])
+    half_max = peak_y / 2.0
+
+    left = _half_max_crossing(grid, density, peak_idx, -1, half_max)
+    right = _half_max_crossing(grid, density, peak_idx, +1, half_max)
+
+    return {
+        "grid": grid,
+        "density": density,
+        "bandwidth": h,
+        "peak_x": float(grid[peak_idx]),
+        "peak_y": peak_y,
+        "half_max": half_max,
+        "left": left,
+        "right": right,
+        "width": right - left,
+    }
+
+
 class PlotPopup(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1629,63 +1784,78 @@ class PlotPopup(QDialog):
                     histtype="step",
                 )
 
-                peak_idx = np.argmax(counts)
-                peak_y = counts[peak_idx]
-                half_max = peak_y / 2
+                # The width is measured on a kernel density estimate, not on the
+                # bars, so that it does not depend on the chosen bin count. The
+                # histogram is drawn with density=True, so both share a y scale.
+                fwhm = measure_fwhm(y)
 
-                bin_centers = (bins[:-1] + bins[1:]) / 2
-                peak_x = bin_centers[peak_idx]
+                if fwhm is not None:
+                    peak_x, peak_y = fwhm["peak_x"], fwhm["peak_y"]
+                    half_max = fwhm["half_max"]
+                    fwhm_left, fwhm_right = fwhm["left"], fwhm["right"]
+                    fwhm_width = fwhm["width"]
 
-                fwhm_left = peak_x // 2
-                fwhm_right = peak_x + fwhm_left
+                    # The estimated density the width is read off from
+                    ax1.plot(
+                        fwhm["grid"],
+                        fwhm["density"],
+                        color="magenta",
+                        linewidth=1.5,
+                        label="KDE (bw.nrd0)",
+                    )
 
-                # # Left side
-                # left_idx = np.where(counts[:peak_idx] <= half_max)[0]
-                # fwhm_left = bin_centers[left_idx[-1]] if len(left_idx) > 0 else bin_centers[0]
-                #
-                # # Right side
-                # right_idx = np.where(counts[peak_idx:] <= half_max)[0]
-                # fwhm_right = bin_centers[peak_idx + right_idx[0]] if len(right_idx) > 0 else bin_centers[-1]
+                    # Draw vertical lines at FWHM boundaries
+                    ax1.axvline(fwhm_left, color="green", linestyle="--", linewidth=2)
+                    ax1.axvline(fwhm_right, color="green", linestyle="--", linewidth=2)
 
-                # Draw vertical lines at FWHM boundaries
-                ax1.axvline(fwhm_left, color="green", linestyle="--", linewidth=2)
-                ax1.axvline(fwhm_right, color="green", linestyle="--", linewidth=2)
+                    ax1.axvline(
+                        peak_x,
+                        color="white",
+                        linestyle="--",
+                        linewidth=2,
+                        label="Distribution peak",
+                    )
+                    ax1.axhline(
+                        peak_y,
+                        color="orange",
+                        linestyle="--",
+                        linewidth=2,
+                        label="F_max",
+                    )
+                    ax1.axhline(
+                        half_max,
+                        color="yellow",
+                        linestyle="--",
+                        linewidth=2,
+                        label="FWHM",
+                    )
 
-                ax1.axvline(
-                    peak_x,
-                    color="white",
-                    linestyle="--",
-                    linewidth=2,
-                    label="Distribution peak",
-                )
-                ax1.axhline(
-                    peak_y, color="orange", linestyle="--", linewidth=2, label="F_max"
-                )
-                ax1.axhline(
-                    half_max, color="yellow", linestyle="--", linewidth=2, label="FWHM"
-                )
+                    # Optionally shade the FWHM region
+                    y_top = max(np.max(counts).item(), peak_y)
+                    ax1.fill_betweenx(
+                        [0, y_top],
+                        fwhm_left,
+                        fwhm_right,
+                        color="green",
+                        alpha=0.2,
+                    )
 
-                # Optionally shade the FWHM region
-                ax1.fill_betweenx(
-                    [0, np.max(counts).item()],
-                    fwhm_left,
-                    fwhm_right,
-                    color="green",
-                    alpha=0.2,
-                )
-
-                # Annotate FWHM width
-                fwhm_width = fwhm_right - fwhm_left
-                ax1.text(
-                    fwhm_right * 1.25,
-                    np.max(counts).item() / 1.25,
-                    f"FWHM: {fwhm_width:.2f}\n"
-                    f"FWHM_Left: {fwhm_left:.2f}\n"
-                    f"FWHM_Right: {fwhm_right:.2f}",
-                    color="green",
-                    ha="left",
-                )
-                ax1.legend()
+                    # Annotate FWHM width. The block hangs from the top of the
+                    # data and is clamped to the axes, so it stays readable
+                    # wherever the peak and the half maximum happen to fall.
+                    x_min, x_max = ax1.get_xlim()
+                    ax1.text(
+                        min(fwhm_right * 1.25, x_min + 0.98 * (x_max - x_min)),
+                        y_top,
+                        f"FWHM: {fwhm_width:.2f}\n"
+                        f"FWHM_Left: {fwhm_left:.2f}\n"
+                        f"FWHM_Right: {fwhm_right:.2f}",
+                        color="green",
+                        ha="left",
+                        va="top",
+                        bbox=dict(facecolor="black", alpha=0.6, edgecolor="none"),
+                    )
+                    ax1.legend()
             else:
                 ax1.hist(
                     y, bins=bins_, density=True, color="skyblue", edgecolor="black"
