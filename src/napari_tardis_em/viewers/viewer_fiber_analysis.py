@@ -13,9 +13,9 @@ from os.path import join
 
 import numpy as np
 import pandas as pd
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QDialog, QDialogButtonBox
-from PyQt5.QtWidgets import (
+from qtpy.QtCore import Qt
+from qtpy.QtWidgets import QDialog, QDialogButtonBox
+from qtpy.QtWidgets import (
     QHBoxLayout,
     QVBoxLayout,
     QPushButton,
@@ -26,7 +26,7 @@ from PyQt5.QtWidgets import (
     QLineEdit,
 )
 from matplotlib import pyplot as plt
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from napari import Viewer
 from napari.utils.notifications import show_info
 from qtpy.QtWidgets import QWidget
@@ -1920,7 +1920,7 @@ def show_coordinate_dialog():
     dialog.setLayout(layout)
 
     # Show dialog and process input
-    if dialog.exec_():
+    if dialog.exec():
         try:
             # Get and convert inputs to floats
             z = convert_to_float(z_input.text())

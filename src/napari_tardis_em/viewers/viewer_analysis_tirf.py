@@ -14,8 +14,8 @@ from os.path import join, splitext, isdir, isfile, dirname
 
 import numpy as np
 import pandas as pd
-from PyQt5.QtGui import QDoubleValidator
-from PyQt5.QtWidgets import (
+from qtpy.QtGui import QDoubleValidator
+from qtpy.QtWidgets import (
     QPushButton,
     QFormLayout,
     QComboBox,
@@ -98,7 +98,7 @@ class TardisWidget(QWidget):
         self.analyse_on_channel.setValue(0)
         self.analyse_on_channel.valueChanged.connect(self.view_channel)
         self.normalize_image = QCheckBox()
-        self.normalize_image.setCheckState(0)
+        self.normalize_image.setChecked(False)
 
         self.select_data_view = QComboBox()
         self.select_data_view.addItems(
@@ -651,7 +651,7 @@ class TardisWidget(QWidget):
                 image_corr=img[:, frame_, 0, ...],  # select current image
                 frame_id=dim_,
                 normalize_image=(
-                    True if self.normalize_image.checkState() == 2 else False
+                    self.normalize_image.isChecked()
                 ),
                 px=pixel_size,
                 thicknesses=[
@@ -715,7 +715,7 @@ class TardisWidget(QWidget):
             ),  # selected channel and image to analyse
             image_corr=img[:, frame_, 0, ...],  # select current image
             frame_id=dim_,
-            normalize_image=True if self.normalize_image.checkState() == 2 else False,
+            normalize_image=self.normalize_image.isChecked(),
             px=pixel_size,
             thicknesses=[
                 int(self.thickness_bt1.currentText()),

@@ -11,8 +11,8 @@
 from typing import Union
 
 import numpy as np
-from PyQt5.QtCore import QPropertyAnimation
-from PyQt5.QtWidgets import (
+from qtpy.QtCore import QPropertyAnimation
+from qtpy.QtWidgets import (
     QDialog,
     QVBoxLayout,
     QWidget,
@@ -22,7 +22,7 @@ from PyQt5.QtWidgets import (
     QFrame,
 )
 from matplotlib import pyplot as plt
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 
 
 def border_style(color="blue", direction="bottom", border=3, padding=4):

@@ -46,7 +46,7 @@ For more examples and advanced usage please find more details in our `Documentat
 
 .. code-block::
 
-    conda create -n napari-tardis python=3.11
+    conda create -n napari-tardis python=3.14
     conda activate napari-tardis
 
 1) Install napari-TARDIS-em:

@@ -12,9 +12,9 @@ from os import getcwd
 
 import numpy as np
 import torch
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QDoubleValidator
-from PyQt5.QtWidgets import (
+from qtpy.QtCore import Qt
+from qtpy.QtGui import QDoubleValidator
+from qtpy.QtWidgets import (
     QPushButton,
     QFormLayout,
     QLineEdit,
@@ -308,7 +308,7 @@ class TardisWidget(QWidget):
         if self.predictor is not None:
             if self.predictor.graphs is not None:
                 self.predictor.segments = _update_dist_graph(
-                    bool(self.filament.checkState()),
+                    False,
                     self.predictor.segments,
                     self.predictor.GraphToSegment,
                     self.predictor.graphs,
@@ -370,7 +370,7 @@ class TardisWidget(QWidget):
                     "dist_threshold": convert_to_float(self.dist_threshold.text()),
                     "model_version": self.model_version.currentText(),
                     "predict_type": "Membrane",
-                    "mask": bool(self.mask.checkState()),
+                    "mask": self.mask.isChecked(),
                     "cnn_type": self.cnn_type.currentText(),
                     "checkpoint": [
                         (
@@ -382,7 +382,7 @@ class TardisWidget(QWidget):
                     ],
                     "patch_size": int(self.patch_size.currentText()),
                     "points_in_patch": int(self.points_in_patch.text()),
-                    "rotate": bool(self.rotate.checkState()),
+                    "rotate": self.rotate.isChecked(),
                     "amira_prefix": "None",
                     "filter_by_length": int(self.filter_by_length.text()),
                     "connect_splines": int(self.connect_splines.text()),
@@ -395,7 +395,7 @@ class TardisWidget(QWidget):
             )
         )
 
-        if not bool(self.mask.checkState()):
+        if not self.mask.isChecked():
 
             @thread_worker(
                 start_thread=False,
@@ -498,7 +498,7 @@ class TardisWidget(QWidget):
             worker.start()
 
     def show_command(self):
-        ms = "" if not bool(self.mask.checkState()) else "-ms True"
+        ms = "" if not self.mask.isChecked() else "-ms True"
 
         px = (
             ""
@@ -530,7 +530,7 @@ class TardisWidget(QWidget):
             else f"-cnn {self.cnn_type.currentText()} "
         )
 
-        rt = "" if convert_to_float(self.rotate.checkState()) else "-rt False "
+        rt = "" if self.rotate.isChecked() else "-rt False "
 
         ct = (
             "-ct auto "

@@ -14,8 +14,8 @@ from os.path import join, splitext, isdir, isfile
 
 import numpy as np
 import pandas as pd
-from PyQt5.QtGui import QDoubleValidator
-from PyQt5.QtWidgets import (
+from qtpy.QtGui import QDoubleValidator
+from qtpy.QtWidgets import (
     QPushButton,
     QFormLayout,
     QComboBox,
@@ -90,7 +90,7 @@ class TardisWidget(QWidget):
         self.dir = getcwd()
 
         self.no_instances = QCheckBox()
-        self.no_instances.setCheckState(2)
+        self.no_instances.setChecked(True)
 
         self.norm_px_bt = QPushButton("Normalize")
         self.norm_px_bt.clicked.connect(self.norm_px)
@@ -419,7 +419,7 @@ class TardisWidget(QWidget):
                 splitext(name_)[0] + nd2_in + "_instances_filter.csv",
             )
         )
-        if self.no_instances.checkState() != 2:
+        if not self.no_instances.isChecked():
             is_instance = False
 
         if is_mask_tif:

@@ -15,7 +15,7 @@ from typing import Tuple, Optional
 
 import numpy as np
 import scipy
-from PyQt5.QtWidgets import QFileDialog
+from qtpy.QtWidgets import QFileDialog
 
 from napari_tardis_em.viewers import colormap_for_display, face_colormap, IMG_FORMAT
 from tardis_em.cnn.datasets.build_dataset import build_train_dataset
