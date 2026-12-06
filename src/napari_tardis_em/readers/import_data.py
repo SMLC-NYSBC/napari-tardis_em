@@ -10,7 +10,7 @@
 
 from os.path import splitext, basename
 
-from tardis_em.utils.load_data import ImportDataFromAmira
+from tardis_em_analysis.amira import ImportDataFromAmira
 from tardis_em.utils.load_data import load_image
 
 import numpy as np

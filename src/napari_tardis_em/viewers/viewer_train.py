@@ -15,8 +15,8 @@ from os.path import join
 
 import numpy as np
 import torch
-from PyQt5.QtGui import QIntValidator, QDoubleValidator
-from PyQt5.QtWidgets import (
+from qtpy.QtGui import QIntValidator, QDoubleValidator
+from qtpy.QtWidgets import (
     QPushButton,
     QFormLayout,
     QLineEdit,
@@ -399,7 +399,7 @@ class TardisWidget(QWidget):
         if self.image_type.currentText() == "2D":
             cnn_structure = f"2{self.cnn_structure.text()}"
         else:
-            cnn_structure = f"2{self.cnn_structure.text()}"
+            cnn_structure = f"3{self.cnn_structure.text()}"
 
         if self.checkpoint_dir is not None:
             save_train = torch.load(self.checkpoint_dir, map_location="cpu")
@@ -431,6 +431,8 @@ class TardisWidget(QWidget):
             }
         else:
             model_dict["img_size"] = patch_size
+        if pixel_size is not None:
+            model_dict["train_px"] = pixel_size
 
         self.structure = model_dict
         """Build CNN model"""

@@ -8,9 +8,9 @@
 #  MIT License 2021 - 2025                                            #
 #######################################################################
 
-from PyQt5.QtCore import QEvent, Qt
-from PyQt5.QtGui import QPalette, QStandardItem, QFontMetrics
-from PyQt5.QtWidgets import QComboBox, QStyledItemDelegate, qApp
+from qtpy.QtCore import QEvent, Qt
+from qtpy.QtGui import QPalette, QStandardItem, QFontMetrics
+from qtpy.QtWidgets import QApplication, QComboBox, QStyledItemDelegate
 
 from tardis_em.utils.losses import *
 
@@ -50,7 +50,7 @@ class CheckableComboBox(QComboBox):
         self.setEditable(True)
         self.lineEdit().setReadOnly(True)
         # Make the lineedit the same color as QPushButton
-        palette = qApp.palette()
+        palette = QApplication.instance().palette()
         palette.setBrush(QPalette.Base, palette.button())
         self.lineEdit().setPalette(palette)
 
